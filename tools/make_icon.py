@@ -1,8 +1,10 @@
 """Generates assets/icon.ico and assets/icon.png.
 
-Design: a rounded-square tile with a green diagonal gradient, a soft top highlight,
-and a white magnifier with equalizer bars inside the lens. Small sizes drop
-the bars and use thicker strokes so the icon stays readable at 16 px.
+Design: a round tile with a green diagonal gradient and a soft top highlight,
+holding a white magnifier. Large sizes add equalizer bars inside the lens.
+Sizes up to 36 px use a bolder magnifier without bars: Logi Options+ takes the
+32 px icon and scales it up in the Actions Ring, where fine detail turns to mush.
+The round shape fits the ring's round slots.
 
 Pure standard library: every shape is a signed distance field with analytic
 anti-aliasing, written as PNG/BMP frames inside a multi-size ICO.
@@ -13,7 +15,8 @@ import os
 import struct
 import zlib
 
-SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256]
+# Every size Windows and Logi Options+ commonly ask for; a missing size gets rescaled
+SIZES = [16, 20, 24, 30, 32, 36, 40, 44, 48, 60, 64, 72, 80, 88, 96, 128, 256]
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_DIR = os.path.join(ROOT, "assets")
 
@@ -40,36 +43,49 @@ def sd_segment(px, py, ax, ay, bx, by, w):
     return math.hypot(px - (ax + t * dx), py - (ay + t * dy)) - w / 2
 
 
-def glyph_sdf(px, py, small):
-    """Magnifier (+ equalizer bars on larger sizes). Returns signed distance in unit space."""
-    cx, cy, r = 0.445, 0.445, 0.195
-    ring_w = 0.085 if small else 0.068
-    handle_w = 0.11 if small else 0.088
-    d = abs(math.hypot(px - cx, py - cy) - r) - ring_w / 2
+def make_glyph(n, small):
+    """Magnifier SDF for size n (unit space). Small sizes: bold, no bars."""
+    if small:
+        cx = cy = 0.44
+        r, ring_w, handle_w, tip = 0.17, 0.10, 0.125, 0.70
+    else:
+        cx = cy = 0.445
+        r, ring_w, handle_w, tip = 0.185, 0.068, 0.088, 0.70
     a = math.radians(45)
     hx0 = cx + (r + ring_w / 2 - 0.01) * math.cos(a)
     hy0 = cy + (r + ring_w / 2 - 0.01) * math.sin(a)
-    d = min(d, sd_segment(px, py, hx0, hy0, 0.725, 0.725, handle_w))
+    bars = []
     if not small:
-        bw = 0.034
-        for dx, h in ((-0.062, 0.085), (0.0, 0.15), (0.062, 0.11)):
-            x = cx + dx
-            d = min(d, sd_segment(px, py, x, cy - h / 2, x, cy + h / 2, bw))
-    return d
+        bw = max(1, round(0.032 * n))
+        for dx, h in ((-0.058, 0.08), (0.0, 0.14), (0.058, 0.10)):
+            x0 = round((cx + dx) * n - bw / 2)  # bar edges on pixel boundaries
+            hh = max(2, round(h * n))
+            y0 = round(cy * n - hh / 2)
+            bars.append((x0 / n, y0 / n, (x0 + bw) / n, (y0 + hh) / n, min(bw, hh) / 2 / n))
+
+    def sdf(px, py):
+        d = abs(math.hypot(px - cx, py - cy) - r) - ring_w / 2
+        d = min(d, sd_segment(px, py, hx0, hy0, tip, tip, handle_w))
+        for x0, y0, x1, y1, br in bars:
+            d = min(d, sd_round_rect(px, py, x0, y0, x1, y1, br))
+        return d
+
+    return sdf
 
 
 def render(n):
-    small = n <= 24
-    # Tile fills more of the canvas on tiny sizes (every pixel counts)
-    m = 0.02 if small else 0.055
-    rad = 0.24 if small else 0.225
+    small = n <= 36
+    # Round tile; small sizes fill the whole canvas (every pixel counts)
+    m = 0.0 if small else 0.04
+    tr = 0.5 - m
     px1 = 1.0 / n  # one pixel in unit space
+    glyph_sdf = make_glyph(n, small)
     rows = []
     for y in range(n):
         row = bytearray()
         for x in range(n):
             px, py = (x + 0.5) / n, (y + 0.5) / n
-            tile = clamp01(0.5 - sd_round_rect(px, py, m, m, 1 - m, 1 - m, rad) / px1)
+            tile = clamp01(0.5 - (math.hypot(px - 0.5, py - 0.5) - tr) / px1)
             if tile <= 0:
                 row += b"\x00\x00\x00\x00"
                 continue
@@ -81,10 +97,10 @@ def render(n):
             col = [c + (255 - c) * hl for c in col]
             if not small:
                 # Soft drop shadow under the glyph
-                sd = glyph_sdf(px - 0.012, py - 0.022, small)
+                sd = glyph_sdf(px - 0.012, py - 0.022)
                 sh = clamp01(1 - max(sd, 0) / 0.045) * 0.22
                 col = [c * (1 - sh) for c in col]
-            g = clamp01(0.5 - glyph_sdf(px, py, small) / px1)
+            g = clamp01(0.5 - glyph_sdf(px, py) / px1)
             col = [c + (GLYPH[i] - c) * g for i, c in enumerate(col)]
             row += bytes((int(col[0] + 0.5), int(col[1] + 0.5), int(col[2] + 0.5),
                           int(tile * 255 + 0.5)))
