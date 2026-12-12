@@ -18,8 +18,8 @@ $lnk.TargetPath = $pythonw
 $lnk.Arguments = '"' + $script + '"'
 $lnk.WorkingDirectory = $dir
 $lnk.Description = 'Search Spotify and play on this PC'
-$spotifyExe = Join-Path $env:APPDATA 'Spotify\Spotify.exe'
-if (Test-Path $spotifyExe) { $lnk.IconLocation = "$spotifyExe,0" }
+$icon = Join-Path $dir 'assets\icon.ico'
+if (Test-Path $icon) { $lnk.IconLocation = "$icon,0" }
 $lnk.Save()
 
 $programs = [Environment]::GetFolderPath('Programs')

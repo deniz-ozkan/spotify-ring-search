@@ -606,7 +606,13 @@ class App:
         self.root.overrideredirect(True)
         self.root.attributes("-topmost", True)
         self.root.configure(bg=BG)
-        self.s = max(1.0, self.root.winfo_fpixels("1i") / 96.0)
+        icon = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "icon.ico")
+        if IS_WIN and os.path.exists(icon):
+            try:
+                self.root.iconbitmap(default=icon)
+            except tk.TclError:
+                pass
+        self.s =max(1.0, self.root.winfo_fpixels("1i") / 96.0)
 
         text = pick_font("Segoe UI Variable Text", "Segoe UI")
         semi = pick_font("Segoe UI Variable Text Semibold", "Segoe UI Semibold", "Segoe UI")
