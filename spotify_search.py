@@ -285,21 +285,31 @@ class Spotify:
         self.call("PUT", "/me/player", body={"device_ids": [dev], "play": False})
         time.sleep(0.6)
 
-    def play(self, uri):
-        """Always plays the track on this computer."""
+    def play(self, uri, context_uri=None):
+        """Always plays the track on this computer.
+
+        With context_uri (the track's album), playback starts at this track inside the
+        album, so the rest of the album follows and Spotify's Autoplay takes over when
+        the album ends. A bare track list usually just stops after the song.
+        Falls back to playing the track alone if the album context is refused."""
         dev, active = self._require_local()
+        bodies = []
+        if context_uri:
+            bodies.append({"context_uri": context_uri, "offset": {"uri": uri}})
+        bodies.append({"uris": [uri]})
         status, data = None, None
-        for attempt in range(3):
-            status, data = self.call(
-                "PUT", "/me/player/play", params={"device_id": dev}, body={"uris": [uri]}
-            )
-            if status in (200, 202, 204):
-                return
-            if status in (404, 502, 503) and attempt < 2:
-                # Device asleep / not ready: transfer playback here and retry
-                self._transfer_here(dev)
-                continue
-            break
+        for body in bodies:
+            for attempt in range(3):
+                status, data = self.call(
+                    "PUT", "/me/player/play", params={"device_id": dev}, body=body
+                )
+                if status in (200, 202, 204):
+                    return
+                if status in (404, 502, 503) and attempt < 2:
+                    # Device asleep / not ready: transfer playback here and retry
+                    self._transfer_here(dev)
+                    continue
+                break
         raise SpotifyError(_err_text(status, data))
 
     def queue(self, uri):
@@ -1085,7 +1095,10 @@ class App:
 
         def work():
             try:
-                (self.sp.queue if queue else self.sp.play)(track["uri"])
+                if queue:
+                    self.sp.queue(track["uri"])
+                else:
+                    self.sp.play(track["uri"], (track.get("album") or {}).get("uri"))
                 err = None
             except Exception as e:
                 err = str(e)
