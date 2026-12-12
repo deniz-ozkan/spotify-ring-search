@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+*.lnk
+.spotify-ring-search/
+config.json
+token.json
