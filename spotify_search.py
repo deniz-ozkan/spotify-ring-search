@@ -231,7 +231,11 @@ class Spotify:
         try:
             with urllib.request.urlopen(req, timeout=15) as r:
                 raw = r.read()
-                return r.status, (json.loads(raw) if raw.strip() else None)
+                try:
+                    return r.status, (json.loads(raw) if raw.strip() else None)
+                except ValueError:
+                    # Player commands (e.g. add to queue) can succeed with a non-JSON body
+                    return r.status, None
         except urllib.error.HTTPError as e:
             raw = e.read()
             if e.code == 401 and _retry:
@@ -247,7 +251,7 @@ class Spotify:
         status, data = self.call("GET", "/search", {"q": q, "type": "track", "limit": 7})
         if status != 200:
             raise SpotifyError(_err_text(status, data))
-        return data.get("tracks", {}).get("items", [])
+        return (data or {}).get("tracks", {}).get("items", [])
 
     def _local_device(self, wait_seconds=0):
         """Finds this computer's Spotify device (name = computer name).
